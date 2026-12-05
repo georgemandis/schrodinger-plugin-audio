@@ -89,11 +89,29 @@ fn is_media_path(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// The one copied recording or video, if the clip is exactly that.
+/// The one copied recording or video, if the clip is exactly that. Judged by
+/// name alone: macOS will not let the app so much as stat a file in Desktop,
+/// Documents or Downloads until the user allows it, and a check that fails
+/// there would hide the transcript formats with no explanation. Whether the
+/// file can be read is found out, and reported, when a transcript is asked for.
 fn copied_media_file(entry: &ClipEntry) -> Option<PathBuf> {
     match copied_paths(entry).as_slice() {
-        [only] if is_media_path(only) && only.is_file() => Some(only.clone()),
+        [only] if is_media_path(only) => Some(only.clone()),
         _ => None,
+    }
+}
+
+/// Why `path` cannot be transcribed, in words the picker can show.
+fn check_readable(path: &Path) -> Result<(), PluginError> {
+    match std::fs::File::open(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(PluginError::from(
+            "macOS is not letting Schrödinger read this file. Allow its folder in System Settings, under Privacy & Security, Files and Folders, then try again.",
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(PluginError::from("This file is no longer where it was copied from"))
+        }
+        Err(e) => Err(PluginError::from(format!("This file could not be opened: {}", e).as_str())),
     }
 }
 
@@ -245,6 +263,7 @@ impl NativePlugin for AudioPlugin {
             }
             mode => {
                 let file = copied_media_file(entry).ok_or_else(|| PluginError::from("Copy one audio or video file to get its transcript"))?;
+                check_readable(&file)?;
                 let helper = plugin_dir()
                     .map(|d| d.join("schrodinger-speech"))
                     .filter(|p| p.is_file())
@@ -266,6 +285,14 @@ schrodinger_plugin!(AudioPlugin);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unreadable_file_is_explained_not_hidden() {
+        let missing = Path::new("/nonexistent/voice memo.m4a");
+        assert!(is_media_path(missing));
+        let err = check_readable(missing).unwrap_err();
+        assert!(format!("{:?}", err).contains("no longer where it was copied from"));
+    }
 
     #[test]
     fn recognizes_recordings_and_videos_by_extension() {

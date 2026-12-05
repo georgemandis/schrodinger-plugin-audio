@@ -1,6 +1,6 @@
 [package]
 name = "schrodinger-plugin-audio"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Text to speech and audio/video transcripts for Schrödinger"
 license = "MIT"
